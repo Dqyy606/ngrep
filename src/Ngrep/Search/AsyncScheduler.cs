@@ -111,7 +111,8 @@ internal static class AsyncScheduler
         Func<ConfirmFile, List<SearchMatch>, CancellationToken, ValueTask<ConfirmResult>> collect,
         Action<ConfirmFile, List<SearchMatch>, ConfirmResult> onFile,
         bool emitEmpty = true,
-        bool stopOnMatch = false)
+        bool stopOnMatch = false,
+        bool serializeEmit = true)
     {
         cancellation.ThrowIfCancellationRequested();
         var root = TreeWalker.CreateRoot(walkRoot, policy);
@@ -123,7 +124,7 @@ internal static class AsyncScheduler
             return;
         }
 
-        await EmitParallel(root, options, stats, filter, workers, cancellation, collect, onFile, emitEmpty, stopOnMatch);
+        await EmitParallel(root, options, stats, filter, workers, cancellation, collect, onFile, emitEmpty, stopOnMatch, serializeEmit);
     }
 
     private static async Task EmitSequential(
@@ -186,7 +187,8 @@ internal static class AsyncScheduler
         Func<ConfirmFile, List<SearchMatch>, CancellationToken, ValueTask<ConfirmResult>> collect,
         Action<ConfirmFile, List<SearchMatch>, ConfirmResult> onFile,
         bool emitEmpty,
-        bool stopOnMatch)
+        bool stopOnMatch,
+        bool serializeEmit)
     {
         using var queue = new WorkQueue();
         using var registration = cancellation.UnsafeRegister(static state => ((WorkQueue)state!).Stop(), queue);
@@ -196,7 +198,11 @@ internal static class AsyncScheduler
             return;
         }
 
-        var emitGate = new object();
+        // Match output formats on the worker and locks only while writing that file.
+        // Quiet counts with atomics and does not take a lock. Other callbacks still
+        // share one lock across the whole callback, which is what keeps a hand-written
+        // batch delegate single-threaded.
+        var emitGate = serializeEmit ? new object() : null;
         // A quiet hit is a short search. One worker runs on this thread so the first
         // directory is listed without waiting for the pool. The others still run, so a
         // full-tree miss keeps the parallel walk.
@@ -216,7 +222,14 @@ internal static class AsyncScheduler
                     var printable = result.Matched || result.Lines > 0 || result.RawBody != null || local.Count > 0;
                     if (emitEmpty || printable)
                     {
-                        lock (emitGate)
+                        if (emitGate != null)
+                        {
+                            lock (emitGate)
+                            {
+                                onFile(file, local, result);
+                            }
+                        }
+                        else
                         {
                             onFile(file, local, result);
                         }

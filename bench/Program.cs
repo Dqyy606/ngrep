@@ -294,7 +294,7 @@ static SearchQuery Query(string root, string pattern, bool regex, bool filesWith
     IncludeHidden = true,
     Report = filesWithMatches ? ReportMode.FilesWithMatches : ReportMode.Matches,
     MaxDegreeOfParallelism = workers > 0 ? workers : Environment.ProcessorCount,
-    Events = stream ? new SearchEvents { Batch = static _ => { } } : null,
+    Events = stream ? new SearchEvents { Batch = static _ => { }, SerializeBatch = false } : null,
 };
 
 // A named file keeps the ignore policy on, which is the path that used to enumerate
