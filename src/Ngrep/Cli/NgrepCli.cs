@@ -670,15 +670,19 @@ internal static class NgrepCli
             events = new SearchEvents
             {
                 Batch = stream.File,
+                SerializeBatch = false,
+                BeginConcurrent = stream.EnableConcurrentEmit,
             };
         }
         else
         {
             // Quiet prints nothing, but it still has to use the work queue. The batch
-            // only exists so the search can count a hit for the exit code.
+            // only exists so the search can count a hit for the exit code. Counters are
+            // atomic, so a parallel quiet scan does not take the emit lock.
             events = new SearchEvents
             {
                 Batch = static _ => { },
+                SerializeBatch = false,
             };
         }
 

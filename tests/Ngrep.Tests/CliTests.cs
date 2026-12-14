@@ -67,6 +67,71 @@ public class CliTests
             Assert.Equal(ExitCodes.NoMatches, hidden);
     }
 
+    [Fact]
+    public void Parallel_dump_keeps_each_file_together_and_matches_sequential_lines()
+    {
+        using var tree = Temp();
+        const int files = 24;
+        const int lines = 6;
+        for (var f = 0; f < files; f++)
+        {
+            var dir = Path.Combine(tree, "d" + (f % 4));
+            Directory.CreateDirectory(dir);
+            var body = "";
+            for (var line = 0; line < lines; line++)
+            {
+                body += $"keep-{f:00}-{line} token\n";
+            }
+
+            File.WriteAllText(Path.Combine(dir, $"f{f:00}.txt"), body);
+        }
+
+        using var capture = new Capture();
+        Assert.Equal(ExitCodes.Success, NgrepCli.Run(["-F", "token", tree, "-j", "4", "--no-heading"]).GetAwaiter().GetResult());
+        var parallel = capture.Stdout;
+        capture.Clear();
+        Assert.Equal(ExitCodes.Success, NgrepCli.Run(["-F", "token", tree, "-j", "1", "--no-heading"]).GetAwaiter().GetResult());
+        var sequential = capture.Stdout;
+
+        Assert.Equal(SortedLines(sequential), SortedLines(parallel));
+        AssertFilesStayTogether(parallel, files, lines);
+    }
+
+    private static string[] SortedLines(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries).OrderBy(line => line, StringComparer.Ordinal).ToArray();
+
+    private static void AssertFilesStayTogether(string text, int files, int linesPerFile)
+    {
+        string? path = null;
+        var count = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var colon = line.IndexOf(':');
+            Assert.True(colon > 0);
+            var current = line[..colon];
+            if (!string.Equals(path, current, StringComparison.Ordinal))
+            {
+                if (path != null)
+                {
+                    Assert.Equal(linesPerFile, count);
+                    Assert.DoesNotContain(path, seen);
+                    seen.Add(path);
+                }
+
+                path = current;
+                count = 0;
+            }
+
+            count++;
+        }
+
+        Assert.NotNull(path);
+        Assert.Equal(linesPerFile, count);
+        seen.Add(path!);
+        Assert.Equal(files, seen.Count);
+    }
+
     private static string FindSample()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
