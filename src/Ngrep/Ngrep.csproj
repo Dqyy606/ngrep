@@ -21,7 +21,8 @@
     <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <ServerGarbageCollection>false</ServerGarbageCollection>
-    <!-- Native AOT publish uses Satori GC. /p:UseSatoriGC=false restores the stock GC. -->
+    <!-- Directory.Build.props selects the stock GC on linux-x64 before SDK imports.
+         Other targets keep Satori. /p:UseSatoriGC=true or false overrides either. -->
     <UseSatoriGC Condition="'$(UseSatoriGC)' == ''">true</UseSatoriGC>
   </PropertyGroup>
   <ItemGroup>
